@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cursor Tracker</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #080810;
+      --surface: #12121e;
+      --border: rgba(120, 100, 255, 0.15);
+      --accent: #7c5cfc;
+      --accent2: #fc5cf7;
+      --accent3: #5cfcdc;
+      --text: #e8e6ff;
+      --muted: rgba(232, 230, 255, 0.4);
+      --glow: rgba(124, 92, 252, 0.35);
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Space Mono', monospace;
+      min-height: 100vh;
+      overflow: hidden;
+      cursor: none;
+      user-select: none;
+    }
+
+    /* ── Custom Cursor ── */
+    #cursor-dot {
+      position: fixed;
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: var(--accent2);
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate(-50%, -50%);
+      transition: width 0.15s, height 0.15s, background 0.15s;
+      mix-blend-mode: screen;
+    }
+
+    #cursor-ring {
+      position: fixed;
+      width: 40px; height: 40px;
+      border-radius: 50%;
+      border: 1.5px solid var(--accent);
+      pointer-events: none;
+      z-index: 9998;
+      transform: translate(-50%, -50%);
+      transition: transform 0.08s linear, width 0.2s, height 0.2s, border-color 0.2s, opacity 0.2s;
+    }
+
+    #cursor-trail-canvas {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 9990;
+    }
+
+    /* ── Layout ── */
+    header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      padding: 1.5rem 2.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      z-index: 100;
+    }
+
+    .logo {
+      font-family: 'Syne', sans-serif;
+      font-weight: 800;
+      font-size: 1.1rem;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+    }
+
+    .logo span { color: var(--accent2); }
+
+    nav a {
+      font-size: 0.7rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-decoration: none;
+      margin-left: 2rem;
+      transition: color 0.2s;
+    }
+    nav a:hover { color: var(--text); }
+
+    /* ── Stats HUD ── */
+    #hud {
+      position: fixed;
+      bottom: 2rem;
+      left: 2.5rem;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+      z-index: 200;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem 1.1rem;
+      min-width: 130px;
+    }
+
+    .stat-label {
+      font-size: 0.6rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 0.3rem;
+    }
+
+    .stat-value {
+      font-family: 'Space Mono', monospace;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--accent3);
+    }
+
+    /* ── Zone Panel ── */
+    #zone-panel {
+      position: fixed;
+      bottom: 2rem;
+      right: 2.5rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.4rem;
+      z-index: 200;
+      min-width: 180px;
+    }
+
+    .zone-title {
+      font-size: 0.6rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 0.6rem;
+    }
+
+    #zone-indicator {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .zone-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: var(--accent2);
+      box-shadow: 0 0 10px var(--accent2);
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+
+    #zone-name {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* ── Click Ripple ── */
+    .ripple {
+      position: fixed;
+      border-radius: 50%;
+      border: 2px solid var(--accent2);
+      pointer-events: none;
+      z-index: 9995;
+      animation: ripple-out 0.6s ease-out forwards;
+    }
+
+    @keyframes ripple-out {
+      0%   { width: 0px; height: 0px; opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      100% { width: 80px; height: 80px; opacity: 0; transform: translate(-50%, -50%) scale(1); }
+    }
+
+    /* ── Hero ── */
+    #hero {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .hero-eyebrow {
+      font-size: 0.65rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 1rem;
+    }
+
+    h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(2.5rem, 6vw, 5rem);
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    h1 em {
+      font-style: normal;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .hero-sub {
+      margin-top: 1.2rem;
+      font-size: 0.75rem;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    /* ── Grid lines ── */
+    #grid-canvas {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0.35;
+    }
+
+    /* ── Interactive zones ── */
+    .zone {
+      position: fixed;
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      cursor: none;
+      transition: border-color 0.3s, background 0.3s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .zone:hover {
+      border-color: var(--accent);
+      background: rgba(124, 92, 252, 0.05);
+    }
+    .zone span {
+      font-size: 0.62rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    #zone-a { top: 80px; left: 40px; width: 220px; height: 120px; }
+    #zone-b { top: 80px; right: 40px; width: 220px; height: 120px; }
+    #zone-c { top: 50%; left: 50%; transform: translate(-50%,-50%) translateY(160px); width: 260px; height: 90px; }
+
+    /* ── Speed bar ── */
+    #speed-wrap {
+      position: fixed;
+      top: 50%;
+      right: 2rem;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.5rem;
+      z-index: 200;
+    }
+    .speed-label {
+      font-size: 0.58rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      writing-mode: vertical-lr;
+      transform: rotate(180deg);
+    }
+    #speed-bar-track {
+      width: 6px;
+      height: 140px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      overflow: hidden;
+      display: flex;
+      align-items: flex-end;
+    }
+    #speed-bar-fill {
+      width: 100%;
+      background: linear-gradient(to top, var(--accent), var(--accent2));
+      border-radius: 99px;
+      transition: height 0.1s ease-out;
+      height: 0%;
+    }
+    #speed-num {
+      font-size: 0.65rem;
+      color: var(--accent3);
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="cursor-trail-canvas"></canvas>
+<canvas id="grid-canvas"></canvas>
+
+<div id="cursor-dot"></div>
+<div id="cursor-ring"></div>
+
+<header>
+  <div class="logo">cursor<span>.</span>track</div>
+  <nav>
+    <a href="#">Live</a>
+    <a href="#">Heatmap</a>
+    <a href="#">Analytics</a>
+  </nav>
+</header>
+
+<!-- Interactive zones -->
+<div class="zone" id="zone-a"><span>Zone Alpha</span></div>
+<div class="zone" id="zone-b"><span>Zone Beta</span></div>
+<div class="zone" id="zone-c"><span>Zone Gamma</span></div>
+
+<!-- Hero -->
+<div id="hero">
+  <p class="hero-eyebrow">Real-time cursor analytics</p>
+  <h1>Track Every<br/><em>Pixel</em> You Move</h1>
+  <p class="hero-sub">Move your cursor · click anywhere · watch the data</p>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="stat-card">
+    <div class="stat-label">Position X</div>
+    <div class="stat-value" id="stat-x">—</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Position Y</div>
+    <div class="stat-value" id="stat-y">—</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Speed (px/s)</div>
+    <div class="stat-value" id="stat-speed">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Clicks</div>
+    <div class="stat-value" id="stat-clicks">0</div>
+  </div>
+</div>
+
+<!-- Speed bar -->
+<div id="speed-wrap">
+  <div class="speed-label">Speed</div>
+  <div id="speed-bar-track">
+    <div id="speed-bar-fill"></div>
+  </div>
+  <div id="speed-num">0</div>
+</div>
+
+<!-- Zone panel -->
+<div id="zone-panel">
+  <div class="zone-title">Current Zone</div>
+  <div id="zone-indicator">
+    <div class="zone-dot"></div>
+    <div id="zone-name">Neutral</div>
+  </div>
+</div>
+
+<script>
+  const dot  = document.getElementById('cursor-dot');
+  const ring = document.getElementById('cursor-ring');
+  const trailCanvas = document.getElementById('cursor-trail-canvas');
+  const gridCanvas  = document.getElementById('grid-canvas');
+  const tCtx = trailCanvas.getContext('2d');
+  const gCtx = gridCanvas.getContext('2d');
+
+  let mx = 0, my = 0, rx = 0, ry = 0;
+  let pmx = 0, pmy = 0, lastTime = 0;
+  let clicks = 0, speed = 0;
+  let trail = [];
+  const MAX_TRAIL = 60;
+
+  /* ── Resize canvases ── */
+  function resize() {
+    trailCanvas.width  = window.innerWidth;
+    trailCanvas.height = window.innerHeight;
+    gridCanvas.width   = window.innerWidth;
+    gridCanvas.height  = window.innerHeight;
+    drawGrid();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ── Grid ── */
+  function drawGrid() {
+    gCtx.clearRect(0, 0, gridCanvas.width, gridCanvas.height);
+    gCtx.strokeStyle = 'rgba(120,100,255,0.12)';
+    gCtx.lineWidth = 0.5;
+    const step = 60;
+    for (let x = 0; x < gridCanvas.width; x += step) {
+      gCtx.beginPath(); gCtx.moveTo(x, 0); gCtx.lineTo(x, gridCanvas.height); gCtx.stroke();
+    }
+    for (let y = 0; y < gridCanvas.height; y += step) {
+      gCtx.beginPath(); gCtx.moveTo(0, y); gCtx.lineTo(gridCanvas.width, y); gCtx.stroke();
+    }
+  }
+
+  /* ── Mouse move ── */
+  document.addEventListener('mousemove', e => {
+    const now = performance.now();
+    const dt  = (now - lastTime) / 1000;
+    if (dt > 0 && lastTime > 0) {
+      const dx = e.clientX - pmx, dy = e.clientY - pmy;
+      speed = Math.round(Math.sqrt(dx*dx + dy*dy) / dt);
+    }
+    lastTime = now;
+    pmx = mx; pmy = my;
+    mx = e.clientX; my = e.clientY;
+
+    dot.style.left  = mx + 'px';
+    dot.style.top   = my + 'px';
+
+    trail.push({ x: mx, y: my, t: Date.now() });
+    if (trail.length > MAX_TRAIL) trail.shift();
+
+    document.getElementById('stat-x').textContent = mx;
+    document.getElementById('stat-y').textContent = my;
+    document.getElementById('stat-speed').textContent = speed;
+    document.getElementById('speed-num').textContent = speed;
+
+    const barH = Math.min(speed / 8, 100);
+    document.getElementById('speed-bar-fill').style.height = barH + '%';
+
+    detectZone(mx, my);
+  });
+
+  /* ── Smooth ring ── */
+  function animRing() {
+    rx += (mx - rx) * 0.14;
+    ry += (my - ry) * 0.14;
+    ring.style.left = rx + 'px';
+    ring.style.top  = ry + 'px';
+    requestAnimationFrame(animRing);
+  }
+  animRing();
+
+  /* ── Trail canvas ── */
+  function drawTrail() {
+    tCtx.clearRect(0, 0, trailCanvas.width, trailCanvas.height);
+    if (trail.length < 2) { requestAnimationFrame(drawTrail); return; }
+
+    const now = Date.now();
+    for (let i = 1; i < trail.length; i++) {
+      const p0 = trail[i-1], p1 = trail[i];
+      const age = (now - p1.t) / 700;
+      const alpha = Math.max(0, 1 - age);
+      const t = i / trail.length;
+      const r = Math.round(124 + (252-124)*t);
+      const g = Math.round(92  + (92 -92 )*t);
+      const b = Math.round(252 + (247-252)*t);
+
+      tCtx.beginPath();
+      tCtx.strokeStyle = `rgba(${r},${g},${b},${alpha * 0.7})`;
+      tCtx.lineWidth = 2.5 * t;
+      tCtx.lineCap = 'round';
+      tCtx.moveTo(p0.x, p0.y);
+      tCtx.lineTo(p1.x, p1.y);
+      tCtx.stroke();
+    }
+    requestAnimationFrame(drawTrail);
+  }
+  drawTrail();
+
+  /* ── Click ripple ── */
+  document.addEventListener('click', e => {
+    clicks++;
+    document.getElementById('stat-clicks').textContent = clicks;
+
+    const r = document.createElement('div');
+    r.className = 'ripple';
+    r.style.left = e.clientX + 'px';
+    r.style.top  = e.clientY + 'px';
+    document.body.appendChild(r);
+    setTimeout(() => r.remove(), 650);
+
+    dot.style.width  = '18px';
+    dot.style.height = '18px';
+    dot.style.background = '#fc5cf7';
+    ring.style.borderColor = '#fc5cf7';
+    setTimeout(() => {
+      dot.style.width  = '10px';
+      dot.style.height = '10px';
+      dot.style.background = 'var(--accent2)';
+      ring.style.borderColor = 'var(--accent)';
+    }, 200);
+  });
+
+  /* ── Zone detection ── */
+  const zones = [
+    { el: document.getElementById('zone-a'), name: 'Alpha', color: '#7c5cfc' },
+    { el: document.getElementById('zone-b'), name: 'Beta',  color: '#fc5cf7' },
+    { el: document.getElementById('zone-c'), name: 'Gamma', color: '#5cfcdc' },
+  ];
+  const zoneDot  = document.querySelector('.zone-dot');
+  const zoneName = document.getElementById('zone-name');
+
+  function detectZone(x, y) {
+    let found = null;
+    for (const z of zones) {
+      const r = z.el.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { found = z; break; }
+    }
+    if (found) {
+      zoneDot.style.background   = found.color;
+      zoneDot.style.boxShadow    = `0 0 10px ${found.color}`;
+      zoneName.textContent       = found.name;
+      ring.style.borderColor     = found.color;
+      ring.style.width           = '56px';
+      ring.style.height          = '56px';
+    } else {
+      zoneDot.style.background   = '#fc5cf7';
+      zoneDot.style.boxShadow    = '0 0 10px #fc5cf7';
+      zoneName.textContent       = 'Neutral';
+      ring.style.borderColor     = 'var(--accent)';
+      ring.style.width           = '40px';
+      ring.style.height          = '40px';
+    }
+  }
+</script>
+</body>
+</html>
